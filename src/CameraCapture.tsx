@@ -1,179 +1,175 @@
-import { Button } from 'antd';
-import React, { useRef, useEffect, useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Card, Space, Typography, Alert, Image } from 'antd';
+
+const { Title, Text } = Typography;
+
+const LAST_PHOTO_KEY = 'lastPhoto';
 
 const CameraCapture: React.FC = () => {
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [hasPermission, setHasPermission] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
-    const mediaStream = useRef<MediaStream | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
 
-    useEffect(() => {
-        const savedPhoto = localStorage.getItem('lastPhoto');
-        if (savedPhoto) {
-            setPhotoDataUrl(savedPhoto);
+  const [isCameraStarted, setIsCameraStarted] = useState(false);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const startCamera = useCallback(() => {
+    setError(null);
+
+    navigator.mediaDevices
+      .getUserMedia({
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: 'user',
+        },
+      })
+      .then((stream) => {
+        mediaStreamRef.current = stream;
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
         }
-    }, []);
+        setIsCameraStarted(true);
+      })
+      .catch((err) => {
+        console.error('Camera error:', err);
+        setError('Не удалось включить камеру. Проверь разрешение браузера или HTTPS.');
+      });
+  }, []);
 
-    const startCamera = useCallback(() => {
-        navigator.mediaDevices.getUserMedia({
-            video: {
-                width: { ideal: 1280 },
-                height: { ideal: 720 },
-                facingMode: 'user'
-            }
-        })
-            .then((stream) => {
-                mediaStream.current = stream;
-                if (videoRef.current) {
-                    videoRef.current.srcObject = stream;
-                    setHasPermission(true);
-                    setError(null);
-                }
-            })
-            .catch((err) => {
-                setError('Доступ к камере запрещен или недоступен');
-                console.error('Camera error:', err);
-            });
-    }, []);
+  const stopCamera = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
 
-    const capturePhoto = useCallback(() => {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        if (!video || !canvas || video.videoWidth === 0) return;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraStarted(false);
+  }, []);
 
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+  const capturePhoto = useCallback(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
 
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-            ctx.save();
-            ctx.scale(-1, 1);
-            ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
-            ctx.restore();
+    if (!video || !canvas) return;
+    if (video.videoWidth === 0 || video.videoHeight === 0) return;
 
-            const dataUrl = canvas.toDataURL('image/png');
-            setPhotoDataUrl(dataUrl);
-            localStorage.setItem('lastPhoto', dataUrl)
-        }
-    }, []);
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
 
-    const downloadPhoto = useCallback(() => {
-        if (!photoDataUrl) return;
-        const link = document.createElement('a');
-        link.href = photoDataUrl;
-        link.download = `selfie-${Date.now()}.png`;
-        link.click();
-    }, [photoDataUrl]);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+    ctx.restore();
 
-    const stopCamera = useCallback(() => {
-        if (mediaStream.current) {
-            mediaStream.current.getTracks().forEach(track => track.stop());
-            mediaStream.current = null;
-        }
-        setHasPermission(false);
-    }, []);
+    const dataUrl = canvas.toDataURL('image/png');
 
-    useEffect(() => {
-        startCamera();
-        return () => {
-            stopCamera();
-        };
-    }, [startCamera, stopCamera]);
+    setPhotoDataUrl(dataUrl);
 
-    const clearPhoto = useCallback(() => {
-        setPhotoDataUrl(null);
-        localStorage.removeItem('lastPhoto');
-    }, []);
+    localStorage.setItem(LAST_PHOTO_KEY, dataUrl);
+  }, []);
 
-    return (
-        <div style={{
-            textAlign: 'center',
-            maxWidth: '700px',
-            margin: '0 auto',
-            padding: '20px'
-        }}>
+  const downloadPhoto = useCallback(() => {
+    if (!photoDataUrl) return;
 
-            <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                style={{
-                    width: '100%',
-                    maxWidth: '640px',
-                    transform: 'scaleX(-1)',
-                    borderRadius: '12px',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-                    background: '#000'
-                }}
-            />
+    const link = document.createElement('a');
+    link.href = photoDataUrl;
+    link.download = `selfie-${Date.now()}.png`;
+    link.click();
+  }, [photoDataUrl]);
 
-            <div style={{ marginTop: '20px', gap: '10px', display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
-                <Button
-                    onClick={capturePhoto}
-                    disabled={!hasPermission}
-                    type='primary'
-                >
-                    take a photo
-                </Button>
+  const clearPhoto = useCallback(() => {
+    setPhotoDataUrl(null);
 
-                <Button
-                    onClick={stopCamera}
-                    disabled={!hasPermission}
-                    type='primary'
-                >
-                    stop
-                </Button>
-            </div>
+    localStorage.removeItem(LAST_PHOTO_KEY);
+  }, []);
 
-            {photoDataUrl && (
-                <div style={{ marginTop: '30px' }}>
-                    <img
-                        src={photoDataUrl}
-                        alt="Снимок"
-                        style={{
-                            maxWidth: '100%',
-                            maxHeight: '400px',
-                            borderRadius: '12px',
-                            boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
-                            marginBottom: '20px'
-                        }}
-                    />
+  useEffect(() => {
 
-                    <div style={{ gap: '10px', display: 'flex', justifyContent: 'center', flexWrap: 'wrap' }}>
-                        <Button
-                            onClick={downloadPhoto}
-                            type='primary'
-                        >
-                            download
-                        </Button>
-                        <Button
-                            onClick={clearPhoto}
-                            type='primary'
-                        >
-                            new photo
-                        </Button>
-                    </div>
-                </div>
-            )}
+    return () => {
+      stopCamera();
+    };
+  }, [stopCamera]);
 
-            <canvas ref={canvasRef} style={{ display: 'none' }} />
+  return (
+    <Card style={{ maxWidth: 760, margin: '0 auto' }}>
+      <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+        <Title level={2} style={{ marginBottom: 0 }}>
+          Photo Booth
+        </Title>
 
-            {error && (
-                <div style={{
-                    marginTop: '20px',
-                    padding: '12px',
-                    background: '#ffeaa7',
-                    borderRadius: '8px',
-                    borderLeft: '4px solid #fdcb6e'
-                }}>
-                    ⚠️ {error}
-                </div>
-            )}
+        <Text type="secondary">
+          Сначала включи камеру кнопкой, потом сделай фото.
+        </Text>
+
+        {error && <Alert type="error" title={error} showIcon />}
+
+        <Space wrap>
+          {!isCameraStarted ? (
+            <Button type="primary" onClick={startCamera}>
+              Включить камеру
+            </Button>
+          ) : (
+            <Button danger onClick={stopCamera}>
+              Выключить камеру
+            </Button>
+          )}
+
+          {isCameraStarted && (
+            <Button type="primary" onClick={capturePhoto}>
+              Сделать фото
+            </Button>
+          )}
+
+          {photoDataUrl && (
+            <>
+              <Button onClick={downloadPhoto}>
+                Скачать фото
+              </Button>
+              <Button onClick={clearPhoto}>
+                Удалить фото
+              </Button>
+            </>
+          )}
+        </Space>
+
+        <div>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: '100%',
+              maxWidth: 640,
+              borderRadius: 12,
+              background: '#111',
+              transform: 'scaleX(-1)',
+            }}
+          />
         </div>
-    );
+
+        <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+        {photoDataUrl && (
+          <div>
+            <Title level={4}>Последнее фото</Title>
+            <Image
+              src={photoDataUrl}
+              alt="Сделанное фото"
+              style={{ borderRadius: 12 }}
+            />
+          </div>
+        )}
+      </Space>
+    </Card>
+  );
 };
 
 export default CameraCapture;
